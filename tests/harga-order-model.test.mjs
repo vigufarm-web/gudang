@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {hitungHargaOrder,biayaFifo} from '../js/harga-order-model.js';
+import * as D from '../js/data.js?v=8';
 
 test('harga satuan dan harga total menghasilkan nilai yang sama',()=>{
   assert.deepEqual(hitungHargaOrder({jumlah:5,cara:'satuan',nilai:20000}),{hargaSatuan:20000,totalBarang:100000});
@@ -35,8 +36,30 @@ test('harga belum diisi bukan nol',()=>{
   assert.deepEqual(hitungHargaOrder({jumlah:5,cara:'satuan',nilai:''}),{hargaSatuan:null,totalBarang:null});
   assert.deepEqual(hitungHargaOrder({jumlah:5,cara:'satuan',nilai:0}),{hargaSatuan:0,totalBarang:0});
 });
+test('order baru wajib berharga, order lama tanpa harga tetap dapat dikoreksi',()=>{
+  globalThis.sessionStorage={getItem:()=>JSON.stringify({id:'u',hash:'fixture'})};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
+  const order={sppb_item_id:1,tanggal:'2026-12-08',supplier:'Pemasok',qty_order:5,satuan_order:'sak'};
+  D.state.data={tabel:{master_material:[{nama:'Semen',satuan_default:'sak'}],material_masuk:[],sppb:[{id:1,divisi_pemohon:'Padi'}],sppb_items:[{id:1,sppb_id:1,material:'Semen',satuan:'sak',qty_diminta:100}]},web:{pengguna:{u:{nama:'Uji',admin:true,aktif:true,sandi:{hash:'fixture'}}},accSppb:{1:{kepala:{status:'disetujui'},ktu:{status:'disetujui'}}},pesanan:{lama:{...order,id:'lama',faktor_order:1,faktor_stok:1}}}};
+  for (const harga_nilai of [undefined,null,'','  ']) {
+    assert.throws(()=>D.tambahPesanan({...order,harga_cara:'satuan',harga_nilai}),/Isi harga/);
+  }
+  assert.deepEqual(D.daftarOrder().map(o=>o.id),['lama']);
+  assert.equal(D.web().jejakMutasi,undefined);
+  D.ubahPesanan('lama',{supplier:'Pemasok lama'});
+  assert.equal(D.web().pesanan.lama.supplier,'Pemasok lama');
+  assert.equal(D.web().pesanan.lama.harga_nilai,undefined);
+  const baru=D.tambahPesanan({...order,harga_cara:'satuan',harga_nilai:'20000',harga_total_barang:1});
+  assert.equal(baru.harga_total_barang,100000);
+  assert.throws(()=>D.ubahPesanan(baru.id,{harga_nilai:null}),/Isi harga/);
+  assert.throws(()=>D.ubahHargaPesanan(baru.id,{harga_nilai:null}),/Isi harga/);
+  assert.equal(D.web().pesanan[baru.id].harga_total_barang,100000);
+  assert.equal(D.tambahPesanan({...order,harga_cara:'total',harga_nilai:90000}).harga_total_barang,90000);
+  assert.equal(D.tambahPesanan({...order,harga_cara:'total',harga_nilai:0}).harga_total_barang,0);
+});
 test('jumlah dan harga tidak sah ditolak',()=>{
   assert.throws(()=>hitungHargaOrder({jumlah:0,cara:'total',nilai:1}));
   assert.throws(()=>hitungHargaOrder({jumlah:1,cara:'satuan',nilai:-1}));
   assert.throws(()=>hitungHargaOrder({jumlah:1,cara:'x',nilai:1}));
+  assert.throws(()=>hitungHargaOrder({jumlah:2,cara:'satuan',nilai:Number.MAX_VALUE}),/terlalu besar/);
 });

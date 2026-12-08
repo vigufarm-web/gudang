@@ -449,8 +449,9 @@ export function tambahPesanan(raw) {
   P.jagaOrder(raw.sppb_item_id);
   const it=cari('sppb_items',raw.sppb_item_id);
   if(statusAcc(it.sppb_id)!==STATUS_ACC.FULL||web().batalItem?.[String(it.id)])throw Error('Order hanya untuk item aktif dari SPPB yang sudah full acc.');
+  const {totalBarang}=hitungHargaOrder({jumlah:raw.qty_order,cara:raw.harga_cara,nilai:raw.harga_nilai,wajib:true});
   const id=crypto.randomUUID(),nomor=`ORD-${String(raw.tanggal||'').replaceAll('-','')}-${id.replaceAll('-','').slice(0,12).toUpperCase()}`;
-  const o=B.susunOrder(state.data,{...raw,nomor,oleh:namaPengisi(),dibuat:new Date().toISOString()},id);
+  const o=B.susunOrder(state.data,{...raw,harga_nilai:Number(raw.harga_nilai),harga_total_barang:totalBarang,nomor,oleh:namaPengisi(),dibuat:new Date().toISOString()},id);
   if(daftarOrder().some(r=>r.nomor===nomor))throw Error('Nomor order bertabrakan. Coba simpan kembali.');
   (web().pesanan ||= {})[id]=o;catatMutasi('Tambah order','pesanan',id);tandaiBerubah();return o;
 }
@@ -458,6 +459,10 @@ export function ubahPesanan(id,raw) {
   const o=web().pesanan?.[id];if(!o)throw Error('Order tidak ditemukan.');P.jagaOrder(o.sppb_item_id);
   if(B.ringkasOrder(state.data,o).masuk.length||o.ditutup)throw Error('Order sudah diterima/ditutup. Konversi dan jumlah asal tidak boleh diubah; gunakan order tambahan atau tutup sisa.');
   const baru=B.susunOrder(state.data,{...o,...raw,nomor:o.nomor,sppb_item_id:o.sppb_item_id},id);
+  if(o.harga_nilai!=null||baru.harga_nilai!=null){
+    const {totalBarang}=hitungHargaOrder({jumlah:baru.qty_order,cara:baru.harga_cara,nilai:baru.harga_nilai,wajib:o.harga_nilai!=null});
+    baru.harga_total_barang=totalBarang;
+  }
   web().pesanan[id]=baru;catatMutasi('Koreksi order','pesanan',id,{sebelum:o,sesudah:baru});tandaiBerubah();
 }
 export function lengkapiKonversi(id,raw) {
@@ -475,11 +480,10 @@ export function lengkapiKonversi(id,raw) {
 }
 export function ubahHargaPesanan(id,harga) {
   const o=web().pesanan?.[id];if(!o)throw Error('Order tidak ditemukan.');P.jagaOrder(o.sppb_item_id);
-  const nilai=harga.harga_total_barang;
-  if(nilai!=null&&(!Number.isFinite(nilai)||nilai<0))throw Error('Harga tidak valid.');
+  const {totalBarang}=hitungHargaOrder({jumlah:o.qty_order,cara:harga.harga_cara,nilai:harga.harga_nilai,wajib:true});
   if(!['termasuk','terpisah','belum_diketahui'].includes(harga.ongkir_status))throw Error('Status ongkir tidak valid.');
   if(harga.ongkir_status==='terpisah'&&(!Number.isFinite(harga.ongkir)||harga.ongkir<0))throw Error('Ongkir tidak valid.');
-  const baru={...o,...harga};web().pesanan[id]=baru;catatMutasi('Koreksi harga order','pesanan',id,{sebelum:o,sesudah:baru});tandaiBerubah();
+  const baru={...o,...harga,harga_total_barang:totalBarang};web().pesanan[id]=baru;catatMutasi('Koreksi harga order','pesanan',id,{sebelum:o,sesudah:baru});tandaiBerubah();
 }
 export function tutupSisaOrder(id,alasan) {
   const o=web().pesanan?.[id];if(!o)throw Error('Order tidak ditemukan.');P.jagaOrder(o.sppb_item_id);
@@ -861,7 +865,11 @@ async function saveInternal(pesan,{gisOnly=false}={}) {
     periksaPerubahanSaldo(basis,state.data);
     for(const o of daftarOrder()){
       const r=B.ringkasOrder(state.data,o),lama=basis.web?.pesanan?.[o.id];
-      if(o.harga_nilai!=null){const hitung=hitungHargaOrder({jumlah:o.qty_order,cara:o.harga_cara,nilai:o.harga_nilai});if(o.harga_total_barang==null||Math.abs(hitung.totalBarang-o.harga_total_barang)>0.001)throw Error('Jumlah atau harga order berubah bersamaan. Muat ulang dan periksa kembali harga sebelum menyimpan.');}
+      const wajibHarga=!lama||lama.harga_nilai!=null;
+      if(wajibHarga||o.harga_nilai!=null){
+        const hitung=hitungHargaOrder({jumlah:o.qty_order,cara:o.harga_cara,nilai:o.harga_nilai,wajib:wajibHarga});
+        if(o.harga_total_barang==null||Math.abs(hitung.totalBarang-o.harga_total_barang)>0.001)throw Error('Jumlah atau harga order berubah bersamaan. Muat ulang dan periksa kembali harga sebelum menyimpan.');
+      }
       if(lama&&r.masuk.length&&['qty_order','satuan_order','satuan_sppb','satuan_stok','faktor_order','faktor_stok'].some(k=>o[k]!==lama[k]))throw Error('Ada penerimaan pada order ini. Konversi/jumlah asal tidak boleh ditimpa; muat ulang data.');
       if(o.ditutup&&r.total!=null&&r.batal>0&&r.batal+r.diterima>r.total+1e-7)throw Error('Penerimaan bersamaan mengubah sisa yang ditutup. Muat ulang lalu perbarui penutupan sisa.');
     }

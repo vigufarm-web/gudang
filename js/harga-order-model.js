@@ -1,14 +1,21 @@
 // Nilai order per item. Harga kosong berbeda dari harga nol.
-export function hitungHargaOrder({jumlah, cara, nilai}) {
-  if (nilai === '' || nilai == null) return {hargaSatuan:null,totalBarang:null};
+export function hitungHargaOrder({jumlah, cara, nilai, wajib=false}) {
+  if (nilai == null || (typeof nilai === 'string' && nilai.trim() === '')) {
+    if (wajib) throw Error('Isi harga per satuan atau harga total barang.');
+    return {hargaSatuan:null,totalBarang:null};
+  }
   const qty = Number(jumlah);
   const harga = Number(nilai);
   if (!(qty > 0) || !Number.isFinite(qty)) throw Error('Jumlah order harus lebih dari 0.');
-  if (!Number.isFinite(harga) || harga < 0) throw Error('Harga harus berupa angka nol atau lebih.');
+  if ((typeof nilai !== 'number' && typeof nilai !== 'string') || !Number.isFinite(harga) || harga < 0)
+    throw Error('Harga harus berupa angka nol atau lebih.');
   if (cara !== 'satuan' && cara !== 'total') throw Error('Pilih harga per satuan atau total barang.');
-  return cara === 'satuan'
+  const hasil = cara === 'satuan'
     ? {hargaSatuan:harga,totalBarang:qty*harga}
     : {hargaSatuan:harga/qty,totalBarang:harga};
+  if (!Number.isFinite(hasil.hargaSatuan) || !Number.isFinite(hasil.totalBarang))
+    throw Error('Harga hasil perhitungan terlalu besar. Periksa jumlah dan harga order.');
+  return hasil;
 }
 
 // FIFO dihitung ulang dari transaksi yang tersedia, bukan jurnal akuntansi terkunci.

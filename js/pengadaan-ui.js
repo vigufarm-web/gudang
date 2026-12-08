@@ -26,9 +26,11 @@ export function formOrder(it,selesai,o=null,hargaSaja=false) {
   const cara=el('select',{},[el('option',{value:'satuan',teks:'Harga per satuan order'}),el('option',{value:'total',teks:'Harga total barang'})]);
   cara.value=o?.harga_cara||'satuan';
   const harga=f('',o?.harga_nilai??'','number'),ongkir=f('',o?.ongkir??'','number'),ketHarga=f('',o?.keterangan_harga||'');
+  harga.required=!o||hargaSaja||o.harga_nilai!=null;
   const statusOngkir=el('select',{},[el('option',{value:'belum_diketahui',teks:'Belum diketahui'}),el('option',{value:'termasuk',teks:'Sudah termasuk harga'}),el('option',{value:'terpisah',teks:'Dicatat terpisah'})]);statusOngkir.value=o?.ongkir_status||'belum_diketahui';
   const infoHarga=el('p.petunjuk');
-  const updateHarga=()=>{try{const h=hitungHargaOrder({jumlah:qty.value,cara:cara.value,nilai:harga.value});infoHarga.textContent=h.totalBarang==null?'Harga belum tersedia':`Harga satuan Rp ${jml(h.hargaSatuan)} · total barang Rp ${jml(h.totalBarang)}`;}catch(e){infoHarga.textContent=e.message;}};
+  const bacaHarga=()=>hitungHargaOrder({jumlah:qty.value,cara:cara.value,nilai:harga.value,wajib:harga.required});
+  const updateHarga=()=>{try{const h=bacaHarga();infoHarga.textContent=h.totalBarang==null?'Harga belum tersedia':`Harga satuan Rp ${jml(h.hargaSatuan)} · total barang Rp ${jml(h.totalBarang)}`;}catch(e){infoHarga.textContent=e.message;}};
   for(const inp of [qty,cara,harga])inp.addEventListener('input',updateHarga);
   const jenis=B.norm(it.material)==='bbm'?el('select',{},[el('option',{value:'',teks:'Pilih jenis BBM…'}),...['Pertalite','Pertamax','Solar'].map(n=>el('option',{value:n,teks:n}))]):null;
   if(jenis)jenis.value=['Pertalite','Pertamax','Solar'].find(n=>B.norm(n)===B.norm(o?.material))||'';
@@ -42,7 +44,7 @@ export function formOrder(it,selesai,o=null,hargaSaja=false) {
     const a=konv(sat.value,it.satuan),b=konv(it.satuan,stokUnit);if(a)faktor.value=a;if(b)faktorStok.value=b;update();});
   const tombol=el('button.tombol-utama',{type:'submit',teks:'Simpan order'});let sibuk=false;
   const form=el('form',{onsubmit:async(e)=>{e.preventDefault();if(sibuk)return;sibuk=true;tombol.disabled=true;galat.textContent='';try{
-    const h=hitungHargaOrder({jumlah:qty.value,cara:cara.value,nilai:harga.value});
+    const h=bacaHarga();
     if(statusOngkir.value==='terpisah'&&(ongkir.value===''||Number(ongkir.value)<0))throw Error('Isi ongkir terpisah dengan angka nol atau lebih.');
     const raw={sppb_item_id:it.id,material_stok:jenis?.value||materialStok.value.trim(),sama_barang_disetujui:samaBarang.checked,supplier:supplier.value.trim(),tanggal:tgl.value,eta:eta.value,qty_order:qty.value,satuan_order:sat.value.trim(),faktor_order:faktor.value,faktor_stok:faktorStok.value,sumber_konversi:sumber.value.trim(),alasan_lebih:lebih.value.trim(),harga_cara:cara.value,harga_nilai:harga.value===''?null:Number(harga.value),harga_total_barang:h.totalBarang,ongkir_status:statusOngkir.value,ongkir:statusOngkir.value==='terpisah'?Number(ongkir.value):null,keterangan_harga:ketHarga.value.trim()};
     if(hargaSaja)D.ubahHargaPesanan(o.id,{harga_cara:raw.harga_cara,harga_nilai:raw.harga_nilai,harga_total_barang:raw.harga_total_barang,ongkir_status:raw.ongkir_status,ongkir:raw.ongkir,keterangan_harga:raw.keterangan_harga});else if(o)D.ubahPesanan(o.id,raw);else D.tambahPesanan(raw);
@@ -57,7 +59,7 @@ export function formOrder(it,selesai,o=null,hargaSaja=false) {
     isian(`Konversi 1 ${it.satuan} ke satuan stok`,faktorStok,{bantuan:'Otomatis 1 jika satuannya sama. Untuk satuan berbeda, periksa kemasan atau spesifikasi.'}),
     ['kg','liter'].includes(B.unit(it.satuan))?isian('Massa jenis kg/liter (opsional untuk kg ↔ liter)',density,{bantuan:'Isi hanya dari spesifikasi bahan yang diketahui, bukan anggapan 1 kg = 1 liter.'}):null,
     isian('Sumber konversi / massa jenis',sumber,{bantuan:'Misalnya isi label kemasan atau dokumen supplier. Disimpan pada order.'}),info,
-    isian('Cara mengisi harga',cara),isian('Harga (Rp)',harga),infoHarga,isian('Ongkir',statusOngkir),isian('Ongkir terpisah untuk item ini (Rp)',ongkir),isian('Keterangan harga',ketHarga),
+    isian('Cara mengisi harga',cara),isian(harga.required?'Harga (Rp) *':'Harga (Rp)',harga),infoHarga,isian('Ongkir',statusOngkir),isian('Ongkir terpisah untuk item ini (Rp)',ongkir),isian('Keterangan harga',ketHarga),
     isian('Alasan pengecualian jika melebihi kebutuhan',lebih),galat,tombol,
   ]);if(hargaSaja){for(const i of [supplier,tgl,eta,qty,sat,faktor,faktorStok,sumber,lebih,density,materialStok,samaBarang])i.disabled=true;if(jenis)jenis.disabled=true;form.prepend(el('p.petunjuk',{teks:'Koreksi harga menghitung ulang biaya FIFO pada laporan; riwayat sebelumnya dapat berubah.'}));}const p=panel(hargaSaja?'Koreksi harga':o?'Lengkapi / koreksi order':'Tambah order',form);update();updateHarga();
 }
